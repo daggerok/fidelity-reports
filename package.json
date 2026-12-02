@@ -19,7 +19,7 @@
     "logs": "pm2 logs",
     "stop": "pm2 kill",
     "test": "bun test",
-    "compare": "bun scripts/compare-scio.ts",
+    "compare": "bun scripts/compare-scio.ts ../scio-examples",
     "sanitize": "bun scripts/sanitize-data.ts",
     "check-data": "bun scripts/sanitize-data.ts --check",
     "check-history": "bun scripts/sanitize-data.ts --check-history",
