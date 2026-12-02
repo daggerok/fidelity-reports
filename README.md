@@ -34,7 +34,7 @@ A full account number never gets into a commit, the repo or the public site:
 
 ## Reports vs scio-examples
 
-`bun run compare` (or `bun scripts/compare-scio.ts <scio-examples dir> [runDate]`) builds the reports from `scio-examples/src/main/resources/input` and compares them with `target/{dividends,DRIPs,investments,watchlist}`. On the 2026-10-16 data with the fixed scio-examples: 41 passed, 0 failed
+`bun run compare` (or `bun scripts/compare-scio.ts [scio-examples dir] [runDate]` from any folder; the default dir is `scio-examples` next to this repo) builds the reports from `scio-examples/src/main/resources/input` and compares them with `target/{dividends,DRIPs,investments,watchlist}`. On the 2026-10-16 data with the fixed scio-examples: 41 passed, 0 failed
 
 - Dividends, DRIPs, investments and the per-account watchlists match. Rows with an equal sort key (the same market cap in a watchlist, the same first diff in dividends) have no defined order in Beam, so those files must have the same header, the same set of rows and the same sequence of sort keys from top to bottom (only rows with an equal key may swap); investments and DRIPs must be byte-identical
 - `All`, `All ETFs` and `All Stocks` read every file with its own header. The exports differ in columns (`Sleeve name`: 38, 39 or 41 columns); scio-examples used to read the union of the files with ONE header, which shifted Symbol, Market cap and Sector of the other files (tickers lost, stocks in `All ETFs`). That is fixed in scio-examples (`BuildFidelityAccountsWatchlistScioApp.combinedPipeline`); compare with a `target/` built after the fix
