@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /// <reference types="bun" />
 // Compares the reports of this app with the outputs of the scio-examples Scala jobs (sbt runMain io.github.daggerok.Main).
-// Usage: bun scripts/compare-scio.ts [scio-examples dir] [runDate yyyy-MM-dd]
+// Usage: bun scripts/compare-scio.ts [scio-examples dir, default: ../scio-examples next to this repo] [runDate yyyy-MM-dd]
 //   input:  <scio>/src/main/resources/input/*.csv (file N = the N-th file by name, like Commons.captureInputs)
 //   output: <scio>/target/{dividends,DRIPs,investments}/N.csv and target/watchlist/<name>.{csv,txt}
 // runDate is the day the Scala job ran (DRIPs show only dates after it); default: the date of target/DRIPs/1.csv.
@@ -12,7 +12,8 @@ import { join } from 'node:path';
 import { buildReport, parseMarketCap, readFidelityAccounts, reportText, todayIso, REPORT_KINDS } from '../src/reports';
 import { compareReport, type OrderCheck } from './compare-report';
 
-const scio = process.argv[2] ?? '../scio-examples';
+// default: the scio-examples clone next to this repo, found from this script (__dirname, see ts-ide-errors), not from the current folder
+const scio = process.argv[2] ?? join(__dirname, '..', '..', 'scio-examples');
 const inputDir = join(scio, 'src/main/resources/input');
 const target = join(scio, 'target');
 const runDate = process.argv[3] ?? todayIso(statSync(join(target, 'DRIPs/1.csv')).mtime);
