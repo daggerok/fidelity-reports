@@ -6,7 +6,7 @@
 //
 // - Input tab: every input file as a table. At start the files kept in this browser (IndexedDB) are loaded;
 //   when none are kept, the files of the repo data/ folder are the default (data/index.json lists them,
-//   `bun run build` copies data/ into dist/). Load files replaces the shown files with the picked ones,
+//   `bun run build` copies data/ into dist/). Load files (the tray icon with the arrow up) replaces the shown files with the picked ones,
 //   Add files adds to them (same name = replaced), the ✕ on a file tab removes that file; a drop on the
 //   page loads (over the repo data) or adds (over loaded files). Loaded files are kept in this browser for
 //   the next visit (nothing is uploaded); Repo data goes back to data/ and forgets them
@@ -16,7 +16,8 @@
 //   4 reports and then 1..N (watchlist: All, All ETFs, All Stocks and one list per account by name)
 // - Every table: sort (click a header: asc, desc, off), column types (badge, Shift+click resets),
 //   filters under the headers (grammar of the ETF apps and Stocks), search, Columns menu,
-//   Copy Tickers, Export .csv (the shown rows in scio format plus Market cap) and Export .txt (tickers)
+//   Copy Tickers, and in the menu of the Export icon (the tray with the arrow down) Export .csv (the shown rows in
+//   scio format plus Market cap), Export .txt (tickers) and Download all
 // - Download all: one zip with the folders and file names of scio-examples target/ (dividends/1.csv,
 //   DRIPs/1.csv, investments/1.csv, ..., watchlist/All.csv and All.txt, ...), the full reports in report order
 // Same look as Stocks: plain DOM, Tailwind classes, the ui-std filter engine and dropdown blocks.
@@ -31,6 +32,7 @@ import {
 } from './filter-engine';
 import { createDropdown, type Dropdown } from './dropdown';
 import { escapeHtml } from './html';
+import { EXPORT_ICON, ICON_LABELS, IMPORT_ICON, paintIcon } from './icons';
 import { filesToKeep, keptFiles, readPicked, repoDataTakesOver, type StoredFile } from './input';
 import { strToU8, zipSync } from 'fflate';
 
@@ -49,7 +51,7 @@ const el = {
   filtersBtn: byId('filters-btn'), filtersSummary: byId('filters-summary'), filtersBadge: byId('filters-badge'), clearFilters: byId('clear-filters-btn'),
   runDateWrap: byId('run-date-wrap'), runDate: byId('run-date'), status: byId('status'),
   fileInput: byId('file-input'), loadBtn: byId('load-btn'), addBtn: byId('add-btn'), repoBtn: byId('repo-data-btn'),
-  copyBtn: byId('copy-btn'), csvBtn: byId('export-csv-btn'), txtBtn: byId('export-txt-btn'), allBtn: byId('download-all-btn'),
+  copyBtn: byId('copy-btn'), exportBtn: byId('export-btn'), exportMenu: byId('export-menu'), csvBtn: byId('export-csv-btn'), txtBtn: byId('export-txt-btn'), allBtn: byId('download-all-btn'),
   sub1: byId('sub-tabs-1'), sub2: byId('sub-tabs-2'), busy: byId('busy-overlay'), busyLabel: byId('busy-label'),
   scroll: byId('table-scroll'), head: byId('table-head'), body: byId('table-body'), drop: byId('drop-overlay'),
 };
@@ -533,6 +535,8 @@ function renderToolbar(): void {
   el.csvBtn.disabled = !usable;
   el.txtBtn.disabled = !usable || (p?.symbolCol ?? -1) < 0;
   el.allBtn.disabled = !state.accounts.length || REPORT_KINDS.some(k => state.reports[k.kind].status !== 'done');
+  el.exportBtn.disabled = el.csvBtn.disabled && el.txtBtn.disabled && el.allBtn.disabled;
+  if (el.exportBtn.disabled) setExportMenu(false);
   const accounts = state.accounts.length;
   el.fileCount.textContent = `${state.files.length} file${state.files.length === 1 ? '' : 's'}`;
   el.fileCount.title = `${accounts} account${accounts === 1 ? '' : 's'}; ${state.source === 'repo' ? 'the repo data/ folder (the default while nothing is loaded)' : 'loaded files, kept in this browser for the next visit'}`;
@@ -612,6 +616,17 @@ function downloadAll(): void {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   setStatus(`${Object.keys(entries).length} files in fidelity-reports-${state.runDate}.zip`);
+}
+
+/** The Export icon's menu (Export .csv, Export .txt, Download all): open or closed, the icon shows it in aria-expanded. */
+function setExportMenu(open: boolean, focusFirst = false): void {
+  el.exportMenu.hidden = !open;
+  el.exportBtn.setAttribute('aria-expanded', String(open));
+  if (open && focusFirst) exportItems()[0]?.focus();
+}
+
+function exportItems(): HTMLButtonElement[] {
+  return Array.from(el.exportMenu.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>).filter(b => !b.disabled);
 }
 
 // ---- 7. Events -------------------------------------------------------------------------------------
@@ -732,6 +747,27 @@ function initEvents(): void {
       saveSettings(scope);
       renderTable(); renderToolbar();
     },
+  });
+
+  // icon buttons: the drawing in the button, the word in the tooltip and aria-label (pattern export-import-icons)
+  paintIcon(el.loadBtn, IMPORT_ICON, ICON_LABELS.load);
+  paintIcon(el.exportBtn, EXPORT_ICON, ICON_LABELS.export);
+  // a keyboard press (click detail 0) moves the focus into the menu, a mouse click leaves it on the icon
+  el.exportBtn.addEventListener('click', (e: MouseEvent) => setExportMenu(el.exportMenu.hidden, e.detail === 0));
+  el.exportMenu.addEventListener('click', (e: MouseEvent) => { if (e.target instanceof Element && e.target.closest('[role="menuitem"]')) setExportMenu(false); });
+  document.addEventListener('pointerdown', (e: PointerEvent) => {
+    if (!el.exportMenu.hidden && e.target instanceof Node && !el.exportMenu.parentElement.contains(e.target)) setExportMenu(false);
+  });
+  el.exportMenu.parentElement.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (el.exportMenu.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); setExportMenu(false); el.exportBtn.focus(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = exportItems();
+    if (!items.length) return;
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = at < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+    items[next].focus();
   });
 
   // one file input for both buttons: the button that opened the picker decides replace or add
