@@ -2,6 +2,14 @@
 
 Fidelity reports in the browser: dividends, DRIPs, investments and watchlists from `Portfolio_Positions` CSV exports. The same reports as [scio-examples](https://github.com/daggerok/scio-examples) (`sbt runMain io.github.daggerok.Main`), with no sbt run and no copying of files: the page builds them right after the input changes
 
+## Как пользоваться
+
+1. Открой https://daggerok.github.io/fidelity-reports/ - сразу видны отчёты по примерам из `data/` (или по твоим файлам с прошлого визита)
+2. Иконка лотка со стрелкой вверх загружает твои Portfolio_Positions CSV из Fidelity (или просто брось файлы на страницу); они остаются только в этом браузере
+3. Вкладка Output: Dividends, DRIPs, Investments и Watchlist по каждому счёту; Output per переключает группировку по файлу или по отчёту
+4. Клик по заголовку сортирует, строка под заголовками фильтрует, иконка лотка со стрелкой вниз экспортирует таблицу или все отчёты одним zip
+5. 📖 рядом с кнопкой темы открывает Гайд: как всё устроено и справочник всех колонок каждого отчёта, с поиском
+
 ## Using the app
 
 - At start the app loads the files kept in this browser from the last visit and builds every report; while nothing is kept, the files of the repo `data/` folder (copied into `dist/data` by the build) are the default
@@ -54,6 +62,7 @@ Layout (same shape as Stocks):
 
 - `src/index.html`, `src/index.css`, `src/main.tsx`, `src/favicon.ico`: the page, plain DOM and Tailwind 4 like Stocks
 - `src/reports.ts`: the four Scala jobs ported to TypeScript, pure (`bun test` checks it), `src/worker.ts` runs it in the background
+- `src/guide.ts`: the 📖 Guide, its "How it works" topics and the column reference read from `REPORT_COLUMNS` of `src/reports.ts` (the same definitions the report headers come from), one search (`bun test` checks it)
 - `src/filter-engine.ts`, `src/dropdown.ts`: verbatim copies of the shared ETF and Stocks blocks (column types, filter grammar, Columns menu)
 - `data/`: the default input files; `scripts/data-index.ts` writes `data/index.json` before every build and serve
 - `scripts/compare-scio.ts`: the check against scio-examples, `scripts/compare-report.ts` how one report is compared (tested by `scripts/compare-report.test.ts`)
