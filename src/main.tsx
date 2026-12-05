@@ -20,6 +20,7 @@
 //   scio format plus Market cap), Export .txt (tickers) and Download all
 // - Download all: one zip with the folders and file names of scio-examples target/ (dividends/1.csv,
 //   DRIPs/1.csv, investments/1.csv, ..., watchlist/All.csv and All.txt, ...), the full reports in report order
+// - 📖 Guide: how it works and the column reference (src/guide.ts, read from the report definitions), one search
 // Same look as Stocks: plain DOM, Tailwind classes, the ui-std filter engine and dropdown blocks.
 // =========================================================================
 import {
@@ -34,6 +35,7 @@ import { createDropdown, type Dropdown } from './dropdown';
 import { escapeHtml } from './html';
 import { EXPORT_ICON, ICON_LABELS, IMPORT_ICON, paintIcon } from './icons';
 import { filesToKeep, keptFiles, readPicked, repoDataTakesOver, type StoredFile } from './input';
+import { filterGuide, type GuideItem } from './guide';
 import { strToU8, zipSync } from 'fflate';
 
 // ---- 1. DOM, state, storage -----------------------------------------------------------------------
@@ -54,6 +56,7 @@ const el = {
   copyBtn: byId('copy-btn'), exportBtn: byId('export-btn'), exportMenu: byId('export-menu'), csvBtn: byId('export-csv-btn'), txtBtn: byId('export-txt-btn'), allBtn: byId('download-all-btn'),
   sub1: byId('sub-tabs-1'), sub2: byId('sub-tabs-2'), busy: byId('busy-overlay'), busyLabel: byId('busy-label'),
   scroll: byId('table-scroll'), head: byId('table-head'), body: byId('table-body'), drop: byId('drop-overlay'),
+  guideBtn: byId('guide-btn'), guidePanel: byId('guide-panel'), guideSearch: byId('guide-search'), guideClose: byId('guide-close'), guideBody: byId('guide-body'),
 };
 
 type InputFile = { name: string; text: string; table: ReportTable; accounts: Account[] | null };
@@ -629,7 +632,62 @@ function exportItems(): HTMLButtonElement[] {
   return Array.from(el.exportMenu.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>).filter(b => !b.disabled);
 }
 
-// ---- 7. Events -------------------------------------------------------------------------------------
+// ---- 7. Guide (pattern in-app-guide): how it works and the column reference, one search -------------------------
+
+let guideOpen = false;
+
+const paragraphs = (lines: string[]) => lines.map(line => `<p>${escapeHtml(line)}</p>`).join('');
+
+function guideItemHtml(item: GuideItem): string {
+  return `<article class="guide-item" data-guide-metric><h4>${escapeHtml(item.name)}</h4><p>${escapeHtml(item.about)}</p></article>`;
+}
+
+/** The body for the search typed: the topics, then the reference groups with a count each, or "Nothing found". */
+function renderGuide(): void {
+  const { topics, groups } = filterGuide(String(el.guideSearch.value || ''));
+  const topicHtml = topics.map(t => `<section class="guide-section" data-guide-topic="${escapeHtml(t.id)}"><h3>${escapeHtml(t.title)}</h3>${paragraphs(t.body)}</section>`).join('');
+  const groupHtml = groups.map(g => `<section class="guide-group" data-guide-group="${escapeHtml(g.id)}"><h3>${escapeHtml(g.title)}<span class="guide-count">${g.items.length}</span></h3>${g.items.map(guideItemHtml).join('')}</section>`).join('');
+  el.guideBody.innerHTML = topicHtml || groupHtml
+    ? `${topicHtml ? `<h2 class="guide-h2">How it works</h2>${topicHtml}` : ''}${groupHtml ? `<h2 class="guide-h2">Column reference</h2>${groupHtml}` : ''}`
+    : '<p class="guide-empty" data-guide-empty>Nothing found</p>';
+}
+
+/** Open: a fresh search (the query is not kept), the focus in the search field; close: the focus back on 📖. */
+function setGuideOpen(open: boolean): void {
+  guideOpen = open;
+  el.guidePanel.hidden = !open;
+  el.guideBtn.setAttribute('aria-expanded', String(open));
+  document.documentElement.style.overflow = open ? 'hidden' : '';
+  if (open) {
+    el.guideSearch.value = '';
+    renderGuide();
+    el.guideBody.scrollTop = 0;
+    el.guideSearch.focus();
+  } else {
+    el.guideBtn.focus();
+  }
+}
+
+function initGuide(): void {
+  el.guideBtn.addEventListener('click', () => setGuideOpen(!guideOpen));
+  el.guideClose.addEventListener('click', () => setGuideOpen(false));
+  // a press on the dim page around the window closes it
+  el.guidePanel.addEventListener('click', (e: MouseEvent) => { if (e.target === el.guidePanel) setGuideOpen(false); });
+  el.guideSearch.addEventListener('input', renderGuide);
+  document.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (!guideOpen) return;
+    if (e.key === 'Escape') { e.preventDefault(); setGuideOpen(false); return; }
+    if (e.key !== 'Tab') return;
+    // Tab stays inside the window: the search field and ✕
+    const stops = Array.from(el.guidePanel.querySelectorAll('input, button, a[href]') as NodeListOf<HTMLElement>);
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? 0 : (at + (e.shiftKey ? stops.length - 1 : 1)) % stops.length;
+    e.preventDefault();
+    stops[next]?.focus();
+  });
+}
+
+// ---- 8. Events -------------------------------------------------------------------------------------
 
 const filterTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -667,6 +725,7 @@ function initEvents(): void {
     lsSet(THEME_KEY, dark ? 'dark' : 'light');
   });
   el.theme.textContent = document.documentElement.classList.contains('dark') ? '☀️' : '🌙';
+  initGuide();
 
   el.head.addEventListener('click', (event: any) => {
     const sortBtn = event.target.closest('[data-sort]');

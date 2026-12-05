@@ -251,6 +251,94 @@ export type ReportTable = {
   extra?: number;
 };
 
+/**
+ * One output column of a report: its header, what it holds (the Guide reads it), perThreshold = one column per target or
+ * multiplier, N in the name is the number (`$N Diff` -> `$5 Diff`); consecutive perThreshold columns repeat as a group per
+ * number; extra = a column the app adds that the scio output does not have (left out of Download all).
+ */
+export type ColumnDef = { name: string; about: string; perThreshold?: true; extra?: true };
+
+const SYMBOL_COLUMN: ColumnDef = { name: 'Symbol', about: 'The ticker of the position (Symbol of the export).' };
+const MARKET_CAP_ABOUT = 'Market cap of the company or fund from the export (Mega cap ($5.56T) -> 5.56T); blank when the export has none (ETFs, funds).';
+
+/** The output columns of every report, in table order: the reports build their headers from it and the Guide lists it. */
+export const REPORT_COLUMNS: Record<ReportKind, ColumnDef[]> = {
+  dividends: [
+    SYMBOL_COLUMN,
+    { name: 'Yield %', about: 'Dist. rate (or Dist. yield) of the export: the yearly distribution as a percent of the price.' },
+    { name: 'Value $', about: 'Current value of the position.' },
+    { name: '0.001 Costs $', about: 'The price of 0.001 share: Last price x 0.001.' },
+    { name: 'Baseline $', about: 'The smaller of Current value and Cost basis total.' },
+    { name: 'Shares', about: 'Shares held: Current value / Last price, HALF_UP to 0.001.' },
+    { name: 'Nx Diff $', about: 'Money to add so one payout buys N x 0.001 share: N x 0.001 x Last price x payments per year / yield - Current value, never below 0. Shown from the first N with a gap, up to the first N where every position has one.', perThreshold: true },
+    { name: 'Nx Diff Shares', about: 'The same gap in shares to buy: Nx Diff $ / Last price, CEILING to 0.001, so a buy never falls short.', perThreshold: true },
+    { name: 'Market cap', about: `${MARKET_CAP_ABOUT} Added by this app, not in the scio output.`, extra: true },
+  ],
+  drips: [
+    SYMBOL_COLUMN,
+    { name: 'Yield %', about: 'Dist. rate (or Dist. yield) of the export: the yearly distribution as a percent of the price.' },
+    { name: 'Value $', about: 'Current value of the position.' },
+    { name: 'Minimal DRIP $', about: 'The position value at which one payout reinvests 0.001 share: 0.001 x Last price x payments per year / yield.' },
+    { name: 'Amount Needed $', about: 'Money still missing: Minimal DRIP $ - Value $. Only positions with a gap are listed.' },
+    { name: 'Value Shares', about: 'Shares held: Value $ / Last price, HALF_UP to 0.001.' },
+    { name: 'Minimal DRIP Shares', about: 'Minimal DRIP $ / Last price, CEILING to 0.001.' },
+    { name: 'Amount Needed Shares', about: 'Shares to buy to close the gap: Amount Needed $ / Last price, CEILING to 0.001.' },
+    { name: 'Frequency', about: 'Payment frequency of the export: Annually, Semi-annually, Quarterly or Monthly (other values are skipped).' },
+    { name: 'Payments/Year', about: 'Payouts per year: 01, 02, 04 or 12. The rows are sorted by it, most first, then by Minimal DRIP $.' },
+    { name: 'Ex. Dividend Date', about: 'Ex-date of the export, shown only when it is after Dates after (today by default).' },
+    { name: 'Payment Date', about: 'Pay date of the export, shown only when it is after Dates after (today by default).' },
+    { name: 'Market cap', about: `${MARKET_CAP_ABOUT} Added by this app, not in the scio output.`, extra: true },
+  ],
+  investments: [
+    SYMBOL_COLUMN,
+    { name: 'Current $', about: 'Current value of the position.' },
+    { name: 'Costs $', about: 'Cost basis total: the money put into the position.' },
+    { name: 'Shares', about: 'Shares held: Current $ / Last price, HALF_UP to 0.001.' },
+    { name: 'Market cap', about: MARKET_CAP_ABOUT },
+    { name: '$N Diff', about: 'Money to add so Costs $ reaches $N: N - Costs $, never below 0. Shown from the first target where some position needs at least $1 (the Fidelity minimum order), up to the first target where every position needs money. Positions with costs of $100 or more are left out.', perThreshold: true },
+    { name: '$N Shares Diff', about: 'The same gap in shares to buy: $N Diff / Last price, CEILING to 0.001.', perThreshold: true },
+  ],
+  watchlist: [
+    SYMBOL_COLUMN,
+    { name: 'Market cap', about: `${MARKET_CAP_ABOUT} The list is sorted by it, largest first.` },
+  ],
+};
+
+/** The header of a report: the fixed columns, and each perThreshold group once per number, in order. */
+export function reportColumns(kind: ReportKind, numbers: number[]): string[] {
+  const defs = REPORT_COLUMNS[kind];
+  const out: string[] = [];
+  for (let i = 0; i < defs.length;) {
+    if (!defs[i].perThreshold) { out.push(defs[i].name); i += 1; continue; }
+    let end = i;
+    while (end < defs.length && defs[end].perThreshold) end += 1;
+    const group = defs.slice(i, end);
+    for (const n of numbers) for (const d of group) out.push(d.name.replace('N', String(n)));
+    i = end;
+  }
+  return out;
+}
+
+/** The label of target or multiplier n: the first perThreshold column of the report with N filled in. */
+function thresholdLabel(kind: ReportKind, n: number): string {
+  return (REPORT_COLUMNS[kind].find(d => d.perThreshold)?.name ?? 'N').replace('N', String(n));
+}
+
+/** How many trailing columns the app adds to a report (ReportTable.extra). */
+function extraColumns(kind: ReportKind): number {
+  return REPORT_COLUMNS[kind].filter(d => d.extra).length;
+}
+
+/** The input columns a report cannot work without (the Guide lists them; a missing one fails the report). */
+export function requiredColumnNames(report: keyof typeof REQUIRED_COLUMNS): string[] {
+  return REQUIRED_COLUMNS[report](schemaFromHeader('')).map(([name]) => name);
+}
+
+/** The input columns the watchlist works without, and what the lists lose without each. */
+export function watchlistOptionalColumns(): { name: string; loss: string }[] {
+  return WATCHLIST_OPTIONAL_COLUMNS(schemaFromHeader('')).map(([name, , loss]) => ({ name, loss }));
+}
+
 /** Fractional shares, 3 decimals, rounded like scio (current shares HALF_UP, shares to buy CEILING; 0 -> 0.000). */
 function shares(value: Dec, lastPrice: Dec, rounding: Decimal.Rounding): string {
   if (!value.gt(0) || !lastPrice.gt(0)) return '0.000';
@@ -310,15 +398,17 @@ export function watchlistReport(accounts: Account[], securities: Security[]): Re
     }
   }
   const sorted = sortBy(Array.from(seen.entries()), (a, b) => b[1].cap - a[1].cap);
-  return { columns: ['Symbol', 'Market cap'], rows: sorted.map(([t, v]) => [t, v.capText]) };
+  return { columns: reportColumns('watchlist', []), rows: sorted.map(([t, v]) => [t, v.capText]) };
 }
 
 // ---- investments ----------------------------------------------------------------------
 
-const INVESTMENT_THRESHOLDS: [string, Dec][] = [
+/** The dollar targets of Investments: $2..$40, then $45..$100 by 5 (one `$N Diff` column each). */
+export const INVESTMENT_TARGETS: number[] = [
   ...Array.from({ length: 39 }, (_, i) => i + 2),
   45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100,
-].map(n => [`$${n} Diff`, new D(n)]);
+];
+const INVESTMENT_THRESHOLDS: [string, Dec][] = INVESTMENT_TARGETS.map(n => [thresholdLabel('investments', n), new D(n)]);
 
 const MIN_FIDELITY_ORDER = new D('1.00');
 
@@ -359,14 +449,15 @@ export function investmentsReport(account: Account): ReportTable {
       ...activeLabels.flatMap(l => { const diff = p.diffs.get(l) ?? ZERO; return [money(diff), shares(diff, p.lastPrice, Decimal.ROUND_CEIL)]; })],
   }));
   const sorted = sortBy(body, (a, b) => a.key.comparedTo(b.key) || b.cap - a.cap);
-  const columns = ['Symbol', 'Current $', 'Costs $', 'Shares', 'Market cap', ...activeLabels.flatMap(l => [l, l.replace(/ Diff$/, ' Shares Diff')])];
+  const columns = reportColumns('investments', INVESTMENT_THRESHOLDS.filter(([l]) => active.has(l)).map(([, n]) => n.toNumber()));
   return { columns, rows: sorted.map(x => x.row) };
 }
 
 // ---- dividends ----------------------------------------------------------------------------
 
-const DIVIDEND_MULTIPLIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 100000];
-const DIVIDEND_THRESHOLDS: [string, Dec][] = DIVIDEND_MULTIPLIERS.map(n => [`${n}x Diff $`, new D(n)]);
+/** The multipliers of Dividends (one `Nx Diff $` column each). */
+export const DIVIDEND_MULTIPLIERS: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 100000];
+const DIVIDEND_THRESHOLDS: [string, Dec][] = DIVIDEND_MULTIPLIERS.map(n => [thresholdLabel('dividends', n), new D(n)]);
 
 const DIVIDEND_FREQUENCY: Record<string, string> = { Annually: '1.0', 'Semi-annually': '2.0', Quarterly: '4.0', Monthly: '12.0' };
 
@@ -419,8 +510,8 @@ export function dividendsReport(account: Account): ReportTable {
       ...activeLabels.flatMap(l => { const diff = p.diffs.get(l) ?? ZERO; return [money(diff), shares(diff, p.lastPrice, Decimal.ROUND_CEIL)]; }), p.cap],
   }));
   const sorted = sortBy(body, (a, b) => a.key.comparedTo(b.key));
-  const columns = ['Symbol', 'Yield %', 'Value $', '0.001 Costs $', 'Baseline $', 'Shares', ...activeLabels.flatMap(l => [l, l.replace(' $', ' Shares')]), 'Market cap'];
-  return { columns, rows: sorted.map(x => x.row), extra: 1 };
+  const columns = reportColumns('dividends', DIVIDEND_THRESHOLDS.filter(([l]) => active.has(l)).map(([, n]) => n.toNumber()));
+  return { columns, rows: sorted.map(x => x.row), extra: extraColumns('dividends') };
 }
 
 // ---- DRIPs ------------------------------------------------------------------------------
@@ -501,9 +592,9 @@ export function dripsReport(account: Account, runDate: string = todayIso()): Rep
   }
   const sorted = sortBy(out, (a, b) => b.ppy.comparedTo(a.ppy) || a.minimalDrip.comparedTo(b.minimalDrip));
   return {
-    columns: ['Symbol', 'Yield %', 'Value $', 'Minimal DRIP $', 'Amount Needed $', 'Value Shares', 'Minimal DRIP Shares', 'Amount Needed Shares', 'Frequency', 'Payments/Year', 'Ex. Dividend Date', 'Payment Date', 'Market cap'],
+    columns: reportColumns('drips', []),
     rows: sorted.map(x => x.row),
-    extra: 1,
+    extra: extraColumns('drips'),
   };
 }
 
