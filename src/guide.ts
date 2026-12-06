@@ -126,7 +126,8 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     id: 'theme',
     title: 'Theme and what this browser keeps',
     body: [
-      'The 🌙 or ☀️ button switches the dark and light theme. The theme, the view and the table settings are kept in localStorage, the loaded files in IndexedDB of this browser.',
+      'The ☀️ or 🌙 button shows the theme in use. A click moves Light, then Dark, then Auto. An A on the icon means Auto: the page follows the theme of your system (macOS, Windows, phone) and changes with it at once, without a reload. The choice is kept for this app only.',
+      'The theme, the view and the table settings are kept in localStorage, the loaded files in IndexedDB of this browser.',
       'A browser that blocks storage (private mode) still shows the files; only the next visit starts from data/ again.',
     ],
   },
