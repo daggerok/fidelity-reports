@@ -37,6 +37,7 @@ import { EXPORT_ICON, ICON_LABELS, IMPORT_ICON, paintIcon } from './icons';
 import { filesToKeep, keptFiles, readPicked, repoDataTakesOver, type StoredFile } from './input';
 import { filterGuide, type GuideItem } from './guide';
 import { strToU8, zipSync } from 'fflate';
+import { DARK_QUERY, DEFAULT_THEME_MODE, isDarkTheme, isThemeMode, nextThemeMode, readThemeMode, themeIcon, themeTitle } from './theme';
 
 // ---- 1. DOM, state, storage -----------------------------------------------------------------------
 
@@ -716,15 +717,63 @@ function setFilter(index: number, value: string, immediate: boolean): void {
   if (immediate) apply(); else filterTimers.set(key, setTimeout(apply, FILTER_DEBOUNCE_MS));
 }
 
-function initEvents(): void {
-  el.theme.addEventListener('click', () => {
-    const dark = !document.documentElement.classList.contains('dark');
-    document.documentElement.classList.toggle('dark', dark);
-    document.documentElement.style.backgroundColor = dark ? '#020617' : '#f8fafc';
-    el.theme.textContent = dark ? '☀️' : '🌙';
-    lsSet(THEME_KEY, dark ? 'dark' : 'light');
+// Theme: light -> dark -> system (Auto, follows the OS setting live); rules in theme.ts, pre-paint script in index.html
+const themeState = { mode: DEFAULT_THEME_MODE, systemDark: false };
+
+function paintTheme(dark: boolean): void {
+  const root = document.documentElement;
+  root.classList.toggle('dark', dark);
+  root.style.backgroundColor = dark ? '#0f172a' : '#f8fafc';
+  root.style.colorScheme = dark ? 'dark' : 'light';
+}
+
+function applyTheme(): void {
+  const dark = isDarkTheme(themeState.mode, themeState.systemDark);
+  paintTheme(dark);
+  document.documentElement.dataset.themeMode = themeState.mode;
+  const icon = themeIcon(themeState.mode, themeState.systemDark);
+  const title = themeTitle(themeState.mode, themeState.systemDark);
+  el.theme.textContent = icon.icon;
+  if (icon.auto) {
+    const badge = document.createElement('span');
+    badge.className = 'theme-auto';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.setAttribute('data-auto', '');
+    badge.textContent = 'A';
+    el.theme.appendChild(badge);
+  }
+  el.theme.title = title;
+  el.theme.setAttribute('aria-label', title);
+  el.theme.setAttribute('data-theme-button', themeState.mode);
+}
+
+function setupTheme(): void {
+  themeState.mode = readThemeMode(localStorage, THEME_KEY);
+  let query: MediaQueryList | null = null;
+  try { query = window.matchMedia(DARK_QUERY); } catch { query = null; }
+  if (query) {
+    themeState.systemDark = query.matches;
+    query.addEventListener('change', (event) => { themeState.systemDark = event.matches; applyTheme(); });
+  }
+  // another tab of this app (or the investments shell) saved a mode: follow it, write nothing
+  window.addEventListener('storage', (event) => {
+    if (event.key !== THEME_KEY) return;
+    themeState.mode = isThemeMode(event.newValue) ? String(event.newValue) : DEFAULT_THEME_MODE;
+    applyTheme();
   });
-  el.theme.textContent = document.documentElement.classList.contains('dark') ? '☀️' : '🌙';
+  // paper is always light
+  window.addEventListener('beforeprint', () => paintTheme(false));
+  window.addEventListener('afterprint', () => applyTheme());
+  el.theme.addEventListener('click', () => {
+    themeState.mode = nextThemeMode(themeState.mode);
+    lsSet(THEME_KEY, themeState.mode);
+    applyTheme();
+  });
+  applyTheme();
+}
+
+function initEvents(): void {
+  setupTheme();
   initGuide();
 
   el.head.addEventListener('click', (event: any) => {
