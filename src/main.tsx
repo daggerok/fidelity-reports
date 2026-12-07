@@ -471,7 +471,7 @@ function headHtml(p: Prepared): string {
       const expression = settings.filters[c] ?? '';
       const compiled = expression.trim() ? compileFilter(expression, p.types[i]) : null;
       const error = compiled && !compiled.ok ? compiled.error : '';
-      const help = `${error ? 'Cannot apply this filter: ' + error + '. ' : ''}${COL_TYPE_HELP[p.types[i]]}`;
+      const help = `${error ? 'Cannot apply this filter: ' + error + '.\n' : ''}${COL_TYPE_HELP[p.types[i]]}`;
       return `<th class="filter-cell"><div class="filter-wrap"><input type="text" data-filter-col="${i}" value="${escapeHtml(expression)}" placeholder="${escapeHtml(COL_TYPE_PLACEHOLDERS[p.types[i]])}" spellcheck="false" autocomplete="off" aria-label="Filter ${escapeHtml(c)}" title="${escapeHtml(help)}" class="filter-input${expression.trim() ? ' is-active' : ''}${error ? ' is-invalid' : ''}" /><button type="button" data-clear-filter="${i}" class="filter-clear" title="Clear this filter" aria-label="Clear the ${escapeHtml(c)} filter"${expression.trim() ? '' : ' hidden'}>✕</button></div></th>`;
     }).join('')}</tr>`;
   }
