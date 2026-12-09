@@ -4,7 +4,7 @@
   "description": "Fidelity reports: dividends, DRIPs, investments and watchlists built in the browser from Portfolio_Positions CSV exports",
   "source": "src/index.html",
   "scripts": {
-    "clean": "rimraf -rf dist",
+    "clean": "rm -rf dist",
     "data": "bun scripts/data-index.ts",
     "ncp": "ncp data dist/data",
     "build-github-pages": "npm run build -- --public-url=/fidelity-reports/",
@@ -13,11 +13,6 @@
     "prebuild": "npm run clean && npm run check-hooks && npm run check-data && npm run data",
     "build": "parcel build --no-cache --no-source-maps --dist-dir ./dist",
     "postbuild": "npm run ncp && npm run check-dist",
-    "start": "pm2 start 'npm run serve' --name app",
-    "restart": "pm2 restart app",
-    "ps": "pm2 ps",
-    "logs": "pm2 logs",
-    "stop": "pm2 kill",
     "test": "bun test",
     "compare": "bun scripts/compare-scio.ts ../scio-examples",
     "sanitize": "bun scripts/sanitize-data.ts",
@@ -30,9 +25,7 @@
   "keywords": [
     "tailwind",
     "parcel",
-    "rimraf",
     "html",
-    "pm2",
     "css",
     "ncp",
     "bun",
@@ -52,8 +45,6 @@
     "@types/node": "26.6.11",
     "ncp": "2.0.0",
     "parcel": "2.16.4",
-    "pm2": "7.1.2",
-    "rimraf": "6.1.4",
     "tailwindcss": "4.3.5"
   },
   "postcss": {
