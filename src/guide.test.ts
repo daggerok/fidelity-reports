@@ -48,7 +48,7 @@ describe('the Guide', () => {
     const drip = filterGuide('minimal drip');
     expect(drip.topics).toEqual([]);
     expect(drip.groups.map(g => g.id)).toEqual(['drips']);
-    expect(drip.groups[0].items.map(i => i.name)).toEqual(['Minimal DRIP $', 'Amount Needed $', 'Minimal DRIP Shares', 'Payments/Year']);
+    expect(drip.groups[0].items.map(i => i.name)).toEqual(['Minimal DRIP $', 'Minimal DRIP Shares', 'Amount Needed Shares', 'Payments/Year']);
     const dates = filterGuide('DATES after');
     expect(dates.topics.map(t => t.id)).toContain('drips');
     expect(filterGuide('zzzz qqqq')).toEqual({ topics: [], groups: [] });

@@ -3,8 +3,8 @@ import { describe, it, expect } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  readFidelityAccounts, splitRow, schemaFromHeader, parseMoney, money, formatMarketCap, parseMarketCap,
-  activeColumnLabels, watchlistReport, investmentsReport, dividendsReport, dripsReport, parseFidelityDate,
+  readFidelityAccounts, splitRow, schemaFromHeader, parseDecimal, parseMoney, money, formatMarketCap, parseMarketCap,
+  activeColumnLabels, watchlistReport, investmentsReport, dividendsReport, dripsReport, dripMath, parseFidelityDate,
   buildReport, requireColumns, reportText, readTable, watchlistName, isWatchlistBlacklisted, REPORT_KINDS,
   watchlistWarning, watchlistWarnings,
 } from './reports';
@@ -100,12 +100,64 @@ describe('reports', () => {
   it('DRIPs: shortfall in dollars and shares, dates only when after the run date', () => {
     const table = dripsReport(account, '2026-10-02');
     expect(table.rows.map(r => r[0])).toEqual(['SCHD', 'ITW']);
-    expect(table.rows[1]).toEqual(['ITW', '2.64', '26.55', '39.77', '13.22', '0.101', '0.152', '0.051', 'Quarterly', '04', '', '2026-10-09', '76.10B']);
+    // no Quantity or Est. annual income in this header: D = 262.50 x 2.64% / 4 = 1.7325, cash 0.2625 -> 0.27,
+    // need 0.27 / 1.7325 + 0.001 = 0.15684 -> 0.157 share, $41.22; held 26.55 / 262.50 = 0.10114, gap 0.0557 -> 0.056, $14.70
+    expect(table.rows[1]).toEqual(['ITW', '2.64', '26.55', '41.22', '14.70', '0.101', '0.157', '0.056', 'Quarterly', '04', '', '2026-10-09', '76.10B']);
     expect(table.columns.at(-1)).toBe('Market cap');
     expect(reportText('drips', table).split('\n')[0].endsWith('Payment Date')).toBe(true);
     expect(reportText('drips', table, true).split('\n')[0].endsWith('Payment Date,Market cap')).toBe(true);
     expect(dividendsReport(account).columns.at(-1)).toBe('Market cap');
     expect(investmentsReport(account).columns.indexOf('Market cap')).toBe(4);
+  });
+
+  it('DRIPs: the worked examples of the accounts rule (one DRIP minimum everywhere, accounts PR 596)', () => {
+    const d = (x: string) => parseDecimal(x)!; // the 34-digit HALF_EVEN decimals of reports.ts
+    // price 45.50, quarterly D 0.2275 (2.00%), 0.2 share held
+    const one = dripMath({ lastPrice: d('45.50'), yieldPercent: d('2.00'), ppy: d('4'), currentValue: d('9.10'), quantity: d('0.2'), estAnnualIncome: null });
+    expect([one?.perPayment.toString(), one?.cash.toFixed(2), one?.minimalShares.toFixed(3), one?.minimalDrip.toFixed(2), one?.neededShares.toFixed(3), one?.needed.toFixed(2)])
+      .toEqual(['0.2275', '0.05', '0.221', '10.06', '0.021', '0.96']);
+    // the same D from Est. annual income 0.182 / 0.2 share / 4 payments (the yield is then not used)
+    const fromIncome = dripMath({ lastPrice: d('45.50'), yieldPercent: d('9.99'), ppy: d('4'), currentValue: d('9.10'), quantity: d('0.2'), estAnnualIncome: d('0.182') });
+    expect([fromIncome?.perPayment.toString(), fromIncome?.minimalDrip.toFixed(2), fromIncome?.needed.toFixed(2)]).toEqual(['0.2275', '10.06', '0.96']);
+    // price 100.40, monthly 6% (D = 0.502), nothing held
+    const two = dripMath({ lastPrice: d('100.40'), yieldPercent: d('6.00'), ppy: d('12'), currentValue: d('0'), quantity: d('0'), estAnnualIncome: null });
+    expect([two?.perPayment.toString(), two?.cash.toFixed(2), two?.minimalShares.toFixed(3), two?.minimalDrip.toFixed(2), two?.neededShares.toFixed(3), two?.needed.toFixed(2)])
+      .toEqual(['0.502', '0.11', '0.221', '22.19', '0.221', '22.19']);
+  });
+
+  it('DRIPs: exact decimals where floats round a whole number up (4.550000000001 -> 4.56)', () => {
+    const d = (x: string) => parseDecimal(x)!; // the 34-digit HALF_EVEN decimals of reports.ts
+    expect(dripMath({ lastPrice: d('4550.00'), yieldPercent: d('2'), ppy: d('4'), currentValue: d('0'), quantity: null, estAnnualIncome: null })?.cash.toFixed(2)).toBe('4.55');
+    // price 50, quarterly 2% -> D 0.25, need 0.05 / 0.25 + 0.001 = 0.201 exactly; held 5.00 / 50.00 = 0.1
+    const onGrid = dripMath({ lastPrice: d('50.00'), yieldPercent: d('2.00'), ppy: d('4'), currentValue: d('5.00'), quantity: null, estAnnualIncome: null });
+    expect([onGrid?.minimalShares.toFixed(3), onGrid?.minimalDrip.toFixed(2), onGrid?.neededShares.toFixed(3), onGrid?.needed.toFixed(2)]).toEqual(['0.201', '10.05', '0.101', '5.05']);
+    // held exactly the need: no gap; no price or no yield and no income: no line
+    expect(dripMath({ lastPrice: d('50.00'), yieldPercent: d('2.00'), ppy: d('4'), currentValue: d('0'), quantity: d('0.201'), estAnnualIncome: null })?.gap.isZero()).toBe(true);
+    expect(dripMath({ lastPrice: d('0'), yieldPercent: d('2'), ppy: d('4'), currentValue: d('0'), quantity: null, estAnnualIncome: null })).toBeNull();
+    expect(dripMath({ lastPrice: d('50'), yieldPercent: d('0'), ppy: d('4'), currentValue: d('0'), quantity: d('1'), estAnnualIncome: d('0.00') })).toBeNull();
+  });
+
+  it('DRIPs: Quantity and Est. annual income of the export, the same lines as the scio spec', () => {
+    const header = 'Account number,Account name,Symbol,Current value,Quantity,Last price,Dist. rate,Est. annual income,Payment frequency,Ex-date,Pay date';
+    const csv = [header,
+      'Z9,Test,EXA,$9.10,0.2,$45.50,2.00%,$0.18,Quarterly,Dec-01-2099,Dec-15-2099',
+      'Z9,Test,EXB,$0.00,0,$100.40,6.00%,,Monthly,Dec-01-2099,Dec-15-2099',
+      'Z9,Test,RRR,$100.00,2,$50.00,2.00%,$2.00,Quarterly,Dec-01-2099,Dec-15-2099',
+    ].join('\n');
+    const [acct] = readFidelityAccounts('drips.csv', csv) ?? [];
+    // EXA: income $0.18 is above 0, so D = 0.18 / 0.2 / 4 = 0.225: need 0.05 / 0.225 + 0.001 = 0.22322 -> 0.224; RRR reinvests
+    expect(reportText('drips', dripsReport(acct, '2026-12-08'))).toBe([
+      'Symbol,Yield %,Value $,Minimal DRIP $,Amount Needed $,Value Shares,Minimal DRIP Shares,Amount Needed Shares,Frequency,Payments/Year,Ex. Dividend Date,Payment Date',
+      'EXB,6.00,0.00,22.19,22.19,0.000,0.221,0.221,Monthly,12,2099-12-01,2099-12-15',
+      'EXA,2.00,9.10,10.20,1.10,0.200,0.224,0.024,Quarterly,04,2099-12-01,2099-12-15',
+    ].join('\n') + '\n');
+  });
+
+  it('DRIPs: equal Payments/Year and Minimal DRIP $ are ordered by the line, like scio', () => {
+    const header = 'Account number,Account name,Symbol,Current value,Last price,Dist. rate,Payment frequency,Ex-date';
+    const csv = [header, 'Z9,Test,BBB,$0.00,$50.00,2.00%,Quarterly,Jan-01-2020', 'Z9,Test,AAA,$0.00,$50.00,2.00%,Quarterly,Jan-01-2020'].join('\n');
+    const [acct] = readFidelityAccounts('tie.csv', csv) ?? [];
+    expect(dripsReport(acct, '2026-12-08').rows.map(r => r[0])).toEqual(['AAA', 'BBB']);
   });
 
   it('output tabs: dividends, DRIPs, investments, watchlist; watchlists = All, All ETFs, All Stocks + one per account by scio name', () => {

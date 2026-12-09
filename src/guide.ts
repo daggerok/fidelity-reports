@@ -69,7 +69,8 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     id: 'drips',
     title: 'DRIPs and Dates after',
     body: [
-      'Positions that still need more money so one payout reinvests at least 0.001 share (a dividend reinvestment that really buys something), with the gap in dollars and in shares.',
+      'Positions that still need more shares so one payout reinvests at least 0.001 share (a dividend reinvestment that really buys something), with the gap in dollars and in shares.',
+      'The minimum is the one of the accounts app (its Positions): the cents that buy 0.001 share, rounded up, over the dividend of one payment, plus 0.001 share of margin, rounded up to 0.001 share; the dollars are those shares at the last price, rounded up to a cent.',
       'Dates after (in the toolbar while DRIPs is shown) hides the ex-dividend and payment dates that are not after that day. It is today by default, like the Scala job on the day it runs.',
     ],
   },

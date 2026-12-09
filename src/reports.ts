@@ -49,6 +49,8 @@ export type FidelitySchema = {
   exDate: number;
   payDate: number;
   sector: number;
+  quantity: number;
+  estAnnualIncome: number;
 };
 
 export function schemaFromHeader(headerRow: string): FidelitySchema {
@@ -73,6 +75,8 @@ export function schemaFromHeader(headerRow: string): FidelitySchema {
     exDate: col('Ex-date'),
     payDate: col('Pay date'),
     sector: col('Sector'),
+    quantity: col('Quantity'),
+    estAnnualIncome: col('Est. annual income'),
   };
 }
 
@@ -278,11 +282,11 @@ export const REPORT_COLUMNS: Record<ReportKind, ColumnDef[]> = {
     SYMBOL_COLUMN,
     { name: 'Yield %', about: 'Dist. rate (or Dist. yield) of the export: the yearly distribution as a percent of the price.' },
     { name: 'Value $', about: 'Current value of the position.' },
-    { name: 'Minimal DRIP $', about: 'The position value at which one payout reinvests 0.001 share: 0.001 x Last price x payments per year / yield.' },
-    { name: 'Amount Needed $', about: 'Money still missing: Minimal DRIP $ - Value $. Only positions with a gap are listed.' },
-    { name: 'Value Shares', about: 'Shares held: Value $ / Last price, HALF_UP to 0.001.' },
-    { name: 'Minimal DRIP Shares', about: 'Minimal DRIP $ / Last price, CEILING to 0.001.' },
-    { name: 'Amount Needed Shares', about: 'Shares to buy to close the gap: Amount Needed $ / Last price, CEILING to 0.001.' },
+    { name: 'Minimal DRIP $', about: 'Minimal DRIP Shares x Last price, rounded up to a cent.' },
+    { name: 'Amount Needed $', about: 'Amount Needed Shares x Last price, rounded up to a cent.' },
+    { name: 'Value Shares', about: 'Shares held: Quantity of the export (without it Value $ / Last price), HALF_UP to 0.001.' },
+    { name: 'Minimal DRIP Shares', about: 'The fewest shares whose next payout reinvests 0.001 share, the rule of the accounts app: cash = Last price x 0.001 rounded up to a cent; cash / dividend per payment + 0.001 share of margin, rounded up to 0.001. The dividend per payment is Est. annual income / Quantity / payments per year, without them Last price x yield / payments per year.' },
+    { name: 'Amount Needed Shares', about: 'Shares to buy: the unrounded need of Minimal DRIP Shares - Value Shares, rounded up to 0.001. Only positions with a gap are listed.' },
     { name: 'Frequency', about: 'Payment frequency of the export: Annually, Semi-annually, Quarterly or Monthly (other values are skipped).' },
     { name: 'Payments/Year', about: 'Payouts per year: 01, 02, 04 or 12. The rows are sorted by it, most first, then by Minimal DRIP $.' },
     { name: 'Ex. Dividend Date', about: 'Ex-date of the export, shown only when it is after Dates after (today by default).' },
@@ -545,14 +549,50 @@ export function todayIso(now: Date = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
+/** The smallest piece DRIP buys (Fidelity reinvests to 3 decimal places), also the margin on top of the need. */
+const DRIP_STEP = new D('0.001');
+
+/** An optional number cell (Quantity, Est. annual income): $ and commas dropped; null when absent, blank or not a number. */
+function optionalNumber(parts: string[], index: number): Dec | null {
+  if (index < 0 || parts.length <= index) return null;
+  return parseDecimal(parts[index].trim().replace(/\$/g, '').replace(/,/g, ''));
+}
+
+export type DripInput = { lastPrice: Dec; yieldPercent: Dec; ppy: Dec; currentValue: Dec; quantity: Dec | null; estAnnualIncome: Dec | null };
+export type DripMath = { held: Dec; perPayment: Dec; cash: Dec; need: Dec; minimalShares: Dec; minimalDrip: Dec; gap: Dec; neededShares: Dec; needed: Dec };
+
 /**
- * Positions that still need more money so one dividend payout reinvests at least 0.001 share.
+ * One DRIP minimum everywhere (owner 2026-12-08, FIN4 answer a): the rule of the accounts app (Positions Min. DRIP and
+ * DRIP, accounts PR 596), the same steps as scio-examples' DripPosition, exact decimals so both print the same cents.
+ * D = the dividend per share of one payment: the export has no dividend amount, so Est. annual income / Quantity /
+ * payments a year when both are above 0 (the accounts fallback), else Last price x Dist. rate / 100 / payments a year.
+ * cash = Last price x 0.001 up to a cent; need = cash / D + 0.001; Minimal DRIP Shares = need up to 0.001, Minimal DRIP $
+ * = those shares x price up to a cent; Amount Needed Shares = need - held up to 0.001, Amount Needed $ = those shares x
+ * price up to a cent. held = Quantity, else Current value / Last price. Null: no price or no D (no line).
+ */
+export function dripMath({ lastPrice, yieldPercent, ppy, currentValue, quantity, estAnnualIncome }: DripInput): DripMath | null {
+  if (!lastPrice.gt(0)) return null;
+  const fromIncome = quantity && quantity.gt(0) && estAnnualIncome && estAnnualIncome.gt(0) ? estAnnualIncome.div(quantity).div(ppy) : null;
+  const perPayment = fromIncome ?? (yieldPercent.gt(0) ? lastPrice.times(yieldPercent).div(100).div(ppy) : null);
+  if (!perPayment || !perPayment.gt(0)) return null;
+  const held = quantity ?? currentValue.div(lastPrice);
+  const cash = lastPrice.times(DRIP_STEP).toDecimalPlaces(2, Decimal.ROUND_CEIL);
+  const need = cash.div(perPayment).plus(DRIP_STEP);
+  const toBuy = (shares: Dec): Dec => shares.times(lastPrice).toDecimalPlaces(2, Decimal.ROUND_CEIL);
+  const minimalShares = need.toDecimalPlaces(3, Decimal.ROUND_CEIL);
+  const gap = need.minus(held);
+  const neededShares = gap.gt(0) ? gap.toDecimalPlaces(3, Decimal.ROUND_CEIL) : ZERO;
+  return { held, perPayment, cash, need, minimalShares, minimalDrip: toBuy(minimalShares), gap, neededShares, needed: toBuy(neededShares) };
+}
+
+/**
+ * Positions that still need more shares so one dividend payout reinvests at least 0.001 share (dripMath).
  * Date columns show only dates strictly after `runDate` (yyyy-MM-dd), like the Scala job run on that day.
  */
 export function dripsReport(account: Account, runDate: string = todayIso()): ReportTable {
   const { schema: idx, rows } = parsedRows(account, 'DRIPs');
   requireColumns('DRIPs', idx);
-  const out: { ppy: Dec; minimalDrip: Dec; row: string[] }[] = [];
+  const out: { ppy: Dec; minimalDrip: Dec; line: string; row: string[] }[] = [];
   for (const parts of rows) {
     if (parts.length <= idx.symbol || parts.length <= idx.currentValue || parts.length <= idx.lastPrice
       || parts.length <= idx.distYield || parts.length <= idx.paymentFrequency || parts.length <= idx.exDate) continue;
@@ -571,26 +611,23 @@ export function dripsReport(account: Account, runDate: string = todayIso()): Rep
     if (payRaw === '--') payRaw = '';
     const pay = parseFidelityDate(payRaw);
     const currentValue = parseMoney(parts[idx.currentValue]);
-
-    const annYield = yieldPercent.div('100.0');
-    const minShareCost = lastPrice.times('0.001');
-    const minimalDrip = annYield.lte(0) ? ZERO : minShareCost.times(ppy).div(annYield);
-    const amountNeeded = D.max(minimalDrip.minus(currentValue), ZERO);
-    if (!(minimalDrip.gt(0) && amountNeeded.gt(0))) continue;
-    const shares = (value: Dec, rounding: Decimal.Rounding): string => value.div(lastPrice).toDecimalPlaces(3, rounding).toFixed(3);
-    const future = (iso: string | null): string => (iso && iso > runDate ? iso : '');
-    out.push({
-      ppy,
-      minimalDrip,
-      row: [
-        ticker, money(yieldPercent), money(currentValue), money(minimalDrip), money(amountNeeded),
-        shares(currentValue, Decimal.ROUND_HALF_UP), shares(minimalDrip, Decimal.ROUND_CEIL), shares(amountNeeded, Decimal.ROUND_CEIL),
-        frequencyLabel, String(ppy.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()).padStart(2, '0'),
-        future(ex), future(pay), marketCapOf(parts, idx),
-      ],
+    const drip = dripMath({
+      lastPrice, yieldPercent, ppy, currentValue,
+      quantity: optionalNumber(parts, idx.quantity), estAnnualIncome: optionalNumber(parts, idx.estAnnualIncome),
     });
+    if (!drip || !drip.gap.gt(0)) continue;
+    const future = (iso: string | null): string => (iso && iso > runDate ? iso : '');
+    const row = [
+      ticker, money(yieldPercent), money(currentValue), money(drip.minimalDrip), money(drip.needed),
+      drip.held.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed(3), drip.minimalShares.toFixed(3), drip.neededShares.toFixed(3),
+      frequencyLabel, String(ppy.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()).padStart(2, '0'),
+      future(ex), future(pay),
+    ];
+    out.push({ ppy, minimalDrip: drip.minimalDrip, line: row.join(','), row: [...row, marketCapOf(parts, idx)] });
   }
-  const sorted = sortBy(out, (a, b) => b.ppy.comparedTo(a.ppy) || a.minimalDrip.comparedTo(b.minimalDrip));
+  // Payments/Year most first, then Minimal DRIP $ (whole cents, so ties happen), then the scio line, like scio's sort
+  const byLine = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  const sorted = sortBy(out, (a, b) => b.ppy.comparedTo(a.ppy) || a.minimalDrip.comparedTo(b.minimalDrip) || byLine(a.line, b.line));
   return {
     columns: reportColumns('drips', []),
     rows: sorted.map(x => x.row),
