@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   readFidelityAccounts, splitRow, schemaFromHeader, parseDecimal, parseMoney, money, formatMarketCap, parseMarketCap,
-  activeColumnLabels, watchlistReport, investmentsReport, dividendsReport, dripsReport, dripMath, parseFidelityDate,
+  activeColumnLabels, watchlistReport, investmentsReport, dividendsReport, dripsReport, dripMath, parseFidelityDate, parseFrequency,
   buildReport, requireColumns, reportText, readTable, watchlistName, isWatchlistBlacklisted, REPORT_KINDS,
   watchlistWarning, watchlistWarnings,
 } from './reports';
@@ -127,6 +127,37 @@ describe('reports', () => {
     const two = dripMath({ lastPrice: d('100.40'), yieldPercent: d('6.00'), ppy: d('12'), currentValue: d('0'), quantity: d('0'), estAnnualIncome: null });
     expect([two?.perPayment.toString(), two?.cash.toFixed(2), two?.minimalShares.toFixed(3), two?.minimalDrip.toFixed(2), two?.neededShares.toFixed(3), two?.needed.toFixed(2)])
       .toEqual(['0.502', '0.11', '0.221', '22.19', '0.221', '22.19']);
+  });
+
+  it('weekly payers count 52 payments a year, any spelling of Weekly, in DRIPs and Dividends', () => {
+    const d = (x: string) => parseDecimal(x)!;
+    expect(parseFrequency(' WEEKLY ')?.[0]).toBe('Weekly');
+    expect(parseFrequency('Weekly')?.[1].toString()).toBe('52');
+    expect(parseFrequency('Daily')).toBeNull();
+    // price 20.00, 26%, 50 held, income 260.00: D = 260 / 50 / 52 = 0.1; cash 0.02, need 0.02 / 0.1 + 0.001 = 0.201, $4.02
+    const fromIncome = dripMath({ lastPrice: d('20.00'), yieldPercent: d('26.00'), ppy: d('52'), currentValue: d('1000.00'), quantity: d('50'), estAnnualIncome: d('260.00') });
+    expect([fromIncome?.perPayment.toString(), fromIncome?.minimalShares.toFixed(3), fromIncome?.minimalDrip.toFixed(2), fromIncome?.neededShares.toFixed(3)]).toEqual(['0.1', '0.201', '4.02', '0.000']);
+    // income 0.50 is below $1: D = 20.00 x 26 / 100 / 52 = 0.1 from the rate
+    const fromRate = dripMath({ lastPrice: d('20.00'), yieldPercent: d('26.00'), ppy: d('52'), currentValue: d('0'), quantity: d('0'), estAnnualIncome: d('0.50') });
+    expect([fromRate?.perPayment.toString(), fromRate?.minimalDrip.toFixed(2), fromRate?.needed.toFixed(2)]).toEqual(['0.1', '4.02', '4.02']);
+    const csv = ['Account number,Account name,Symbol,Current value,Quantity,Last price,Dist. rate,Est. annual income,Payment frequency,Ex-date,Pay date',
+      'Z9,Test,WKA,"$1,000.00",50,$20.00,26.00%,$260.00,Weekly,Dec-01-2099,Dec-15-2099',
+      'Z9,Test,WKB,$0.00,0,$20.00,26.00%,$0.50,weekly,Dec-01-2099,Dec-15-2099'].join('\n');
+    const [acct] = readFidelityAccounts('weekly.csv', csv) ?? [];
+    expect(reportText('drips', dripsReport(acct, '2026-12-08'))).toBe([
+      'Symbol,Yield %,Value $,Minimal DRIP $,Amount Needed $,Value Shares,Minimal DRIP Shares,Amount Needed Shares,Frequency,Payments/Year,Ex. Dividend Date,Payment Date',
+      'WKB,26.00,0.00,4.02,4.02,0.000,0.201,0.201,Weekly,52,2099-12-01,2099-12-15',
+    ].join('\n') + '\n');
+    // Dividends: needed value = 20.00 x 0.001 x 52 / 0.26 = 4.00, so the 1x gap is 4.00 minus the value
+    const divCsv = ['Account number,Account name,Symbol,Cost basis total,Current value,Last price,Dist. rate,Payment frequency',
+      'Z9,Test,WWW,$1.00,$1.00,$20.00,26.00%,Weekly',
+      'Z9,Test,WWX,$1.00,$2.00,$20.00,26.00%,weekly'].join('\n');
+    const [divAcct] = readFidelityAccounts('weekly-div.csv', divCsv) ?? [];
+    expect(reportText('dividends', dividendsReport(divAcct))).toBe([
+      'Symbol,Yield %,Value $,0.001 Costs $,Baseline $,Shares,1x Diff $,1x Diff Shares',
+      'WWX,26.00,2.00,0.02,1.00,0.100,2.00,0.100',
+      'WWW,26.00,1.00,0.02,1.00,0.050,3.00,0.150',
+    ].join('\n') + '\n');
   });
 
   it('DRIPs: exact decimals where floats round a whole number up (4.550000000001 -> 4.56)', () => {

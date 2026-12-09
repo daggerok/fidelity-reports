@@ -287,7 +287,7 @@ export const REPORT_COLUMNS: Record<ReportKind, ColumnDef[]> = {
     { name: 'Value Shares', about: 'Shares held: Quantity of the export (without it Value $ / Last price), HALF_UP to 0.001.' },
     { name: 'Minimal DRIP Shares', about: 'The fewest shares whose next payout reinvests 0.001 share, the rule of the accounts app: cash = Last price x 0.001 rounded up to a cent; cash / dividend per payment + 0.001 share of margin, rounded up to 0.001. The dividend per payment is Est. annual income / Quantity / payments per year when Est. annual income is at least $1, else Last price x yield / payments per year.' },
     { name: 'Amount Needed Shares', about: 'Shares to buy: the unrounded need of Minimal DRIP Shares - Value Shares, rounded up to 0.001. Only positions with a gap are listed.' },
-    { name: 'Frequency', about: 'Payment frequency of the export: Annually, Semi-annually, Quarterly or Monthly (other values are skipped).' },
+    { name: 'Frequency', about: 'Payment frequency of the export: Annually, Semi-annually, Quarterly, Monthly or Weekly (52 payments a year; other values are skipped).' },
     { name: 'Payments/Year', about: 'Payouts per year: 01, 02, 04 or 12. The rows are sorted by it, most first, then by Minimal DRIP $.' },
     { name: 'Ex. Dividend Date', about: 'Ex-date of the export, shown only when it is after Dates after (today by default).' },
     { name: 'Payment Date', about: 'Pay date of the export, shown only when it is after Dates after (today by default).' },
@@ -463,7 +463,7 @@ export function investmentsReport(account: Account): ReportTable {
 export const DIVIDEND_MULTIPLIERS: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 100000];
 const DIVIDEND_THRESHOLDS: [string, Dec][] = DIVIDEND_MULTIPLIERS.map(n => [thresholdLabel('dividends', n), new D(n)]);
 
-const DIVIDEND_FREQUENCY: Record<string, string> = { Annually: '1.0', 'Semi-annually': '2.0', Quarterly: '4.0', Monthly: '12.0' };
+const DIVIDEND_FREQUENCY: Record<string, string> = { annually: '1.0', 'semi-annually': '2.0', quarterly: '4.0', monthly: '12.0', weekly: '52.0' };
 
 function parsePercent(raw: string): Dec | null {
   return parseDecimal(raw.trim().replace(/%/g, '').replace(/,/g, ''));
@@ -478,7 +478,7 @@ export function dividendsReport(account: Account): ReportTable {
       || parts.length <= idx.lastPrice || parts.length <= idx.costBasisTotal || parts.length <= idx.currentValue) continue;
     const yieldPercent = parsePercent(parts[idx.distYield]);
     if (!yieldPercent || !yieldPercent.gt(0)) continue;
-    const frequencyText = DIVIDEND_FREQUENCY[parts[idx.paymentFrequency].trim()];
+    const frequencyText = DIVIDEND_FREQUENCY[parts[idx.paymentFrequency].trim().toLowerCase()];
     if (!frequencyText) continue;
     const frequency = new D(frequencyText);
     const lastPrice = parseMoney(parts[idx.lastPrice]);
@@ -521,11 +521,12 @@ export function dividendsReport(account: Account): ReportTable {
 // ---- DRIPs ------------------------------------------------------------------------------
 
 export function parseFrequency(raw: string): [string, Dec] | null {
-  switch (raw.trim()) {
-    case 'Annually': case 'Annual': return ['Annually', new D('1.0')];
-    case 'Semi-annually': case 'Semi-Annual': case 'Semiannually': case 'Semi Annually': return ['Semi-annually', new D('2.0')];
-    case 'Quarterly': return ['Quarterly', new D('4.0')];
-    case 'Monthly': return ['Monthly', new D('12.0')];
+  switch (raw.trim().toLowerCase()) {
+    case 'annually': case 'annual': return ['Annually', new D('1.0')];
+    case 'semi-annually': case 'semi-annual': case 'semiannually': case 'semi annually': return ['Semi-annually', new D('2.0')];
+    case 'quarterly': return ['Quarterly', new D('4.0')];
+    case 'monthly': return ['Monthly', new D('12.0')];
+    case 'weekly': return ['Weekly', new D('52.0')];
     default: return null;
   }
 }
