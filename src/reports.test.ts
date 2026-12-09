@@ -116,9 +116,13 @@ describe('reports', () => {
     const one = dripMath({ lastPrice: d('45.50'), yieldPercent: d('2.00'), ppy: d('4'), currentValue: d('9.10'), quantity: d('0.2'), estAnnualIncome: null });
     expect([one?.perPayment.toString(), one?.cash.toFixed(2), one?.minimalShares.toFixed(3), one?.minimalDrip.toFixed(2), one?.neededShares.toFixed(3), one?.needed.toFixed(2)])
       .toEqual(['0.2275', '0.05', '0.221', '10.06', '0.021', '0.96']);
-    // the same D from Est. annual income 0.182 / 0.2 share / 4 payments (the yield is then not used)
-    const fromIncome = dripMath({ lastPrice: d('45.50'), yieldPercent: d('9.99'), ppy: d('4'), currentValue: d('9.10'), quantity: d('0.2'), estAnnualIncome: d('0.182') });
-    expect([fromIncome?.perPayment.toString(), fromIncome?.minimalDrip.toFixed(2), fromIncome?.needed.toFixed(2)]).toEqual(['0.2275', '10.06', '0.96']);
+    // Est. annual income 25.00 / 10 shares / 4 payments = 0.625 (the yield is then not used)
+    const fromIncome = dripMath({ lastPrice: d('45.50'), yieldPercent: d('9.99'), ppy: d('4'), currentValue: d('455.00'), quantity: d('10'), estAnnualIncome: d('25.00') });
+    expect(fromIncome?.perPayment.toString()).toBe('0.625');
+    // income exactly 1.00 is still from income: 1.00 / 2 / 4 = 0.125
+    expect(dripMath({ lastPrice: d('45.50'), yieldPercent: d('9.99'), ppy: d('4'), currentValue: d('91.00'), quantity: d('2'), estAnnualIncome: d('1.00') })?.perPayment.toString()).toBe('0.125');
+    // income 0.80 (below $1, Fidelity rounds to cents) from the rate: 100.40 x 6 / 100 / 12 = 0.502
+    expect(dripMath({ lastPrice: d('100.40'), yieldPercent: d('6.00'), ppy: d('12'), currentValue: d('20.08'), quantity: d('0.2'), estAnnualIncome: d('0.80') })?.perPayment.toString()).toBe('0.502');
     // price 100.40, monthly 6% (D = 0.502), nothing held
     const two = dripMath({ lastPrice: d('100.40'), yieldPercent: d('6.00'), ppy: d('12'), currentValue: d('0'), quantity: d('0'), estAnnualIncome: null });
     expect([two?.perPayment.toString(), two?.cash.toFixed(2), two?.minimalShares.toFixed(3), two?.minimalDrip.toFixed(2), two?.neededShares.toFixed(3), two?.needed.toFixed(2)])
@@ -145,11 +149,11 @@ describe('reports', () => {
       'Z9,Test,RRR,$100.00,2,$50.00,2.00%,$2.00,Quarterly,Dec-01-2099,Dec-15-2099',
     ].join('\n');
     const [acct] = readFidelityAccounts('drips.csv', csv) ?? [];
-    // EXA: income $0.18 is above 0, so D = 0.18 / 0.2 / 4 = 0.225: need 0.05 / 0.225 + 0.001 = 0.22322 -> 0.224; RRR reinvests
+    // EXA: income $0.18 is below $1, so D comes from the rate: 45.50 x 2 / 100 / 4 = 0.2275; RRR reinvests
     expect(reportText('drips', dripsReport(acct, '2026-12-08'))).toBe([
       'Symbol,Yield %,Value $,Minimal DRIP $,Amount Needed $,Value Shares,Minimal DRIP Shares,Amount Needed Shares,Frequency,Payments/Year,Ex. Dividend Date,Payment Date',
       'EXB,6.00,0.00,22.19,22.19,0.000,0.221,0.221,Monthly,12,2099-12-01,2099-12-15',
-      'EXA,2.00,9.10,10.20,1.10,0.200,0.224,0.024,Quarterly,04,2099-12-01,2099-12-15',
+      'EXA,2.00,9.10,10.06,0.96,0.200,0.221,0.021,Quarterly,04,2099-12-01,2099-12-15',
     ].join('\n') + '\n');
   });
 

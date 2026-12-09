@@ -285,7 +285,7 @@ export const REPORT_COLUMNS: Record<ReportKind, ColumnDef[]> = {
     { name: 'Minimal DRIP $', about: 'Minimal DRIP Shares x Last price, rounded up to a cent.' },
     { name: 'Amount Needed $', about: 'Amount Needed Shares x Last price, rounded up to a cent.' },
     { name: 'Value Shares', about: 'Shares held: Quantity of the export (without it Value $ / Last price), HALF_UP to 0.001.' },
-    { name: 'Minimal DRIP Shares', about: 'The fewest shares whose next payout reinvests 0.001 share, the rule of the accounts app: cash = Last price x 0.001 rounded up to a cent; cash / dividend per payment + 0.001 share of margin, rounded up to 0.001. The dividend per payment is Est. annual income / Quantity / payments per year, without them Last price x yield / payments per year.' },
+    { name: 'Minimal DRIP Shares', about: 'The fewest shares whose next payout reinvests 0.001 share, the rule of the accounts app: cash = Last price x 0.001 rounded up to a cent; cash / dividend per payment + 0.001 share of margin, rounded up to 0.001. The dividend per payment is Est. annual income / Quantity / payments per year when Est. annual income is at least $1, else Last price x yield / payments per year.' },
     { name: 'Amount Needed Shares', about: 'Shares to buy: the unrounded need of Minimal DRIP Shares - Value Shares, rounded up to 0.001. Only positions with a gap are listed.' },
     { name: 'Frequency', about: 'Payment frequency of the export: Annually, Semi-annually, Quarterly or Monthly (other values are skipped).' },
     { name: 'Payments/Year', about: 'Payouts per year: 01, 02, 04 or 12. The rows are sorted by it, most first, then by Minimal DRIP $.' },
@@ -565,14 +565,15 @@ export type DripMath = { held: Dec; perPayment: Dec; cash: Dec; need: Dec; minim
  * One DRIP minimum everywhere (owner 2026-12-08, FIN4 answer a): the rule of the accounts app (Positions Min. DRIP and
  * DRIP, accounts PR 596), the same steps as scio-examples' DripPosition, exact decimals so both print the same cents.
  * D = the dividend per share of one payment: the export has no dividend amount, so Est. annual income / Quantity /
- * payments a year when both are above 0 (the accounts fallback), else Last price x Dist. rate / 100 / payments a year.
+ * payments a year when Quantity is above 0 and Est. annual income is at least $1 (Fidelity rounds income to cents, so
+ * below $1 it is too coarse), else Last price x Dist. rate / 100 / payments a year.
  * cash = Last price x 0.001 up to a cent; need = cash / D + 0.001; Minimal DRIP Shares = need up to 0.001, Minimal DRIP $
  * = those shares x price up to a cent; Amount Needed Shares = need - held up to 0.001, Amount Needed $ = those shares x
  * price up to a cent. held = Quantity, else Current value / Last price. Null: no price or no D (no line).
  */
 export function dripMath({ lastPrice, yieldPercent, ppy, currentValue, quantity, estAnnualIncome }: DripInput): DripMath | null {
   if (!lastPrice.gt(0)) return null;
-  const fromIncome = quantity && quantity.gt(0) && estAnnualIncome && estAnnualIncome.gt(0) ? estAnnualIncome.div(quantity).div(ppy) : null;
+  const fromIncome = quantity && quantity.gt(0) && estAnnualIncome && estAnnualIncome.gte(1) ? estAnnualIncome.div(quantity).div(ppy) : null;
   const perPayment = fromIncome ?? (yieldPercent.gt(0) ? lastPrice.times(yieldPercent).div(100).div(ppy) : null);
   if (!perPayment || !perPayment.gt(0)) return null;
   const held = quantity ?? currentValue.div(lastPrice);
