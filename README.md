@@ -67,7 +67,3 @@ Layout (same shape as Stocks):
 - `src/filter-engine.ts`, `src/dropdown.ts`: verbatim copies of the shared ETF and Stocks blocks (column types, filter grammar, Columns menu)
 - `data/`: the default input files; `scripts/data-index.ts` writes `data/index.json` before every build and serve
 - `scripts/compare-scio.ts`: the check against scio-examples, `scripts/compare-report.ts` how one report is compared (tested by `scripts/compare-report.test.ts`)
-
-## License
-
-MIT
